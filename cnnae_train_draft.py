@@ -30,7 +30,7 @@ import torch.nn.functional as F
 
 # Values considered n_latent = [1, 10, 100]
 # This is a pseudo-latent dimension. Actual latent dimension is higher
-n_latent = 1
+n_latent = 100
 
 
 # -------------------------------------------------------------------------
