@@ -98,7 +98,7 @@ def main():
         z = f['/z'][()].ravel()
 
     latent_dims = [5]  # these are not actual latent dim, just a label
-    autoenc_dir = 'output/'
+    autoenc_dir = 'output_zflip60/'
 
     sample_idx = 20 - 1  # just select one snapshot to plot later (MATLAB: 20)
 
@@ -193,11 +193,11 @@ def main():
     rec_field = (Xpred[sample_idx, 0] * scale + prof.view(1, ny, 1)).numpy()
 
     # --- Save Results ------------------------------------------------------
-    os.makedirs('output', exist_ok=True)
+    os.makedirs('autoenc_dir', exist_ok=True)
 
     # Mandatory format: Write variables to an HDF5 (.h5) file
     # (stored as [n, 1] to match the layout MATLAB's h5create produces for a 1 x n array)
-    h5file = 'output/Challenge1_2_AE_performance.h5'
+    h5file = os.path.join(autoenc_dir, 'Challenge1_2_AE_performance.h5')
     if os.path.isfile(h5file):
         os.remove(h5file)
     with h5py.File(h5file, 'w') as f:
@@ -207,7 +207,7 @@ def main():
         f.create_dataset('/compRatio', data=comp_ratio.reshape(-1, 1))
 
     # Optional: output file in .mat format for performance plots
-    savemat('output/Challenge1_2_AE_performance.mat', {
+    savemat(os.path.join(autoenc_dir, 'Challenge1_2_AE_performance.mat'), {
         'rmse': rmse, 'compTime': comp_time, 'decompTime': decomp_time,
         'compRatio': comp_ratio, 'recField': rec_field, 'origField': orig_field,
         'x': x, 'y': y, 'z': z, 'latentDims': np.array(latent_dims),

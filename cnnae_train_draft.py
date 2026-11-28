@@ -31,7 +31,7 @@ import torch.nn.functional as F
 # Values considered n_latent = [1, 10, 100]
 # This is a pseudo-latent dimension. Actual latent dimension is higher
 n_latent = 5
-
+run_name = 'zflip60'
 
 # -------------------------------------------------------------------------
 # 3D autoencoder architecture without skip-connections
@@ -192,8 +192,9 @@ def main():
     iteration = 0
     run_loss, run_n = 0.0, 0
     hist_iter, hist_train, hist_val = [], [], []
-    outname = f'output/Challenge1_2_AE_latent{n_latent}.pt'
-    os.makedirs('output', exist_ok=True)
+    out_dir = f'output_{run_name}'
+    outname = f'{out_dir}/Challenge1_2_AE_latent{n_latent}.py'
+    os.makedirs(out_dir, exist_ok=True)
     best_val = float('inf')
 
     try:
@@ -204,6 +205,8 @@ def main():
             perm = train_idx[torch.randperm(len(train_idx))]
             for b in range(iters_per_epoch):
                 xb = X[perm[b * batch_size:(b + 1) * batch_size]].to(device)
+                if torch.rand(1).item() < 0.5:
+                    xb = torch.flip(xb, dims=[4]) # mirror in z (spanwise)
                 with torch.autocast(device_type='cuda', dtype=torch.bfloat16):
                     out = model(xb)
                 loss = 0.5 * (((out.float() - xb) ** 2) * w).mean()
@@ -242,7 +245,7 @@ def main():
     print(best_val)
     print(f'Model and normalization parameters saved to {outname}')
 
-    np.savez(f'output/loss_history_latent{n_latent}.npz',
+    np.savez(f'{out_dir}/loss_history_latent{n_latent}.npz',
              iteration=hist_iter, train=hist_train, val=hist_val)
 
     # Plot the loss curves
@@ -254,7 +257,7 @@ def main():
     plt.ylabel('Half-MSE loss')
     plt.legend()
     plt.grid(True)
-    plt.savefig(f'output/loss_curve_latent{n_latent}.png', dpi=150)
+    plt.savefig(f'{out_dir}/loss_curve_latent{n_latent}.png', dpi=150)
     plt.show()
 
     print('Training complete!')    
