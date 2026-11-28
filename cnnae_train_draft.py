@@ -31,7 +31,8 @@ import torch.nn.functional as F
 # Values considered n_latent = [1, 10, 100]
 # This is a pseudo-latent dimension. Actual latent dimension is higher
 n_latent = 5
-run_name = 'zflip60'
+run_name = 'blocked60'
+zflip = False
 
 # -------------------------------------------------------------------------
 # 3D autoencoder architecture without skip-connections
@@ -117,7 +118,7 @@ def main():
         device = torch.device('cpu')
 
     # 1) Load data
-    fname = r'C:\Users\gcoff\Documents\506-project\Challenge1.2_train_split.h5'
+    fname = r'Challenge1.2_blk_train.h5'
     print('Loading data from:')
     print(fname)
     try:
@@ -127,6 +128,7 @@ def main():
             x = f['/x'][()].ravel()
             y = f['/y'][()].ravel()
             z = f['/z'][()].ravel()
+            val_idx = torch.from_numpy(f['/val_idx'][()].astype(np.int64))
     except Exception as e:
         raise RuntimeError('Failed to load data.') from e
 
@@ -150,9 +152,10 @@ def main():
     batch_size = 2
     max_epochs = 60
     val_freq = 100                       # iterations
-    all_idx = torch.randperm(ns)
-    n_val = round(0.1 * ns)
-    val_idx, train_idx = all_idx[:n_val], all_idx[n_val:]
+
+    is_val = torch.zeros(ns, dtype=torch.bool)
+    is_val[val_idx] = True
+    train_idx = torch.nonzero(~is_val).squeeze(1)
 
     prof = torch.zeros(ny)
     for i in train_idx:
@@ -193,7 +196,7 @@ def main():
     run_loss, run_n = 0.0, 0
     hist_iter, hist_train, hist_val = [], [], []
     out_dir = f'output_{run_name}'
-    outname = f'{out_dir}/Challenge1_2_AE_latent{n_latent}.py'
+    outname = f'{out_dir}/Challenge1_2_AE_latent{n_latent}.pt'
     os.makedirs(out_dir, exist_ok=True)
     best_val = float('inf')
 
@@ -205,7 +208,7 @@ def main():
             perm = train_idx[torch.randperm(len(train_idx))]
             for b in range(iters_per_epoch):
                 xb = X[perm[b * batch_size:(b + 1) * batch_size]].to(device)
-                if torch.rand(1).item() < 0.5:
+                if zflip and torch.rand(1).item() < 0.5:
                     xb = torch.flip(xb, dims=[4]) # mirror in z (spanwise)
                 with torch.autocast(device_type='cuda', dtype=torch.bfloat16):
                     out = model(xb)

@@ -5,3 +5,5 @@ Challenge1.2_train-001.h5
 output
 archive
 runpodctl.exe
+__pycache__
+output_zflip60

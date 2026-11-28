@@ -86,7 +86,7 @@ class CNNAE3D(nn.Module):
 def main():
     # --- User Inputs -------------------------------------------------------
     # This script expects U of size [nx, ny, nz, ns] and vector y
-    fname = 'Challenge1.2_test.h5'
+    fname = 'Challenge1.2_blk_test.h5'
     if not os.path.isfile(fname):
         raise FileNotFoundError(f'File not found: {fname}\nStopping script.')
     print(fname)
@@ -98,7 +98,7 @@ def main():
         z = f['/z'][()].ravel()
 
     latent_dims = [5]  # these are not actual latent dim, just a label
-    autoenc_dir = 'output_zflip60/'
+    autoenc_dir = 'output_blocked60/'
 
     sample_idx = 20 - 1  # just select one snapshot to plot later (MATLAB: 20)
 
