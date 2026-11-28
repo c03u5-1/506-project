@@ -43,28 +43,28 @@ class CNNAE3D(nn.Module):
 
         enc = []
         c_in = 1
-        for f in enc_filters:
+        for i, f in enumerate(enc_filters):
+            s = (2, 1, 2) if i == len(enc_filters) - 1 else 2
             enc += [
-                nn.Conv3d(c_in, f, kernel_size=3, padding=1),
-                nn.BatchNorm3d(f),
+                nn.Conv3d(c_in, f, kernel_size=3, stride=s, padding=1),
+                nn.GroupNorm(8, f),
                 nn.ReLU(inplace=True),
-                nn.AvgPool3d(kernel_size=2, stride=2),
             ]
             c_in = f
         self.encoder = nn.Sequential(*enc)
 
         self.latent_conv = nn.Conv3d(c_in, n_latent, kernel_size=3, padding=1)
-        self.latent_relu = nn.ReLU(inplace=True)
 
         dec = []
         c_in = n_latent
-        for f in dec_filters:
+        for i, f in enumerate(dec_filters):
             dec += [
-                nn.ConvTranspose3d(c_in, f, kernel_size=4, stride=2, padding=1),
-                nn.BatchNorm3d(f),
+                nn.ConvTranspose3d(c_in, f, kernel_size=(4, 3, 4) if i == 0 else 4,
+                                   stride=(2, 1, 2) if i == 0 else 2, padding=1),
+                nn.GroupNorm(8, f),
                 nn.ReLU(inplace=True),
                 nn.Conv3d(f, f, kernel_size=3, padding=1),
-                nn.BatchNorm3d(f),
+                nn.GroupNorm(8, f),
                 nn.ReLU(inplace=True),
             ]
             c_in = f
@@ -73,11 +73,11 @@ class CNNAE3D(nn.Module):
         self.conv_out = nn.Conv3d(c_in, 1, kernel_size=3, padding=1)
 
     def encode(self, x):
-        """Compression: output of 'latent_conv' (before the latent ReLU)."""
+        """Compression: output of 'latent_conv'"""
         return self.latent_conv(self.encoder(x))
 
     def decode(self, z):
-        return self.conv_out(self.decoder(self.latent_relu(z)))
+        return self.conv_out(self.decoder(z))
 
     def forward(self, x):
         return self.decode(self.encode(x))
@@ -97,7 +97,7 @@ def main():
         y = f['/y'][()].ravel()
         z = f['/z'][()].ravel()
 
-    latent_dims = [1, 10, 100]  # these are not actual latent dim, just a label
+    latent_dims = [5]  # these are not actual latent dim, just a label
     autoenc_dir = 'output/'
 
     sample_idx = 20 - 1  # just select one snapshot to plot later (MATLAB: 20)
@@ -122,10 +122,10 @@ def main():
 
     print('Standarize U...')
     net_file = os.path.join(autoenc_dir, f'Challenge1_2_AE_latent{latent_dims[0]}.pt')
-    print(f'Loading Xmin, Xmax: {net_file}')
+    print(f'Loading prof, scale: {net_file}')
     ckpt = torch.load(net_file, map_location='cpu')
-    Xmin, Xmax = ckpt['Xmin'], ckpt['Xmax']
-    X = (Xo - Xmin) / (Xmax - Xmin)  # for AE input
+    prof, scale = ckpt['prof'], ckpt['scale']
+    X = (Xo - prof.view(1, 1, 1, ny, 1)) / scale
 
     # --- Initialize Metrics ------------------------------------------------
     num_lat = len(latent_dims)
@@ -172,7 +172,7 @@ def main():
         # RMSE (weighted along y), one batch at a time to avoid big temporaries
         numer, denom = 0.0, 0.0
         for b in batches:
-            xp = Xpred[b] * (Xmax - Xmin) + Xmin
+            xp = Xpred[b] * scale + prof.view(1, 1, 1, ny, 1)
             xo = Xo[b]
             numer += ((xp - xo) ** 2 * w).sum(dtype=torch.float64).item()
             denom += (xo ** 2 * w).sum(dtype=torch.float64).item()
@@ -190,7 +190,7 @@ def main():
 
     # --- Example Reconstruction Visualization ------------------------------
     orig_field = Xo[sample_idx, 0].numpy()
-    rec_field = Xpred[sample_idx, 0].numpy() * (Xmax - Xmin) + Xmin
+    rec_field = (Xpred[sample_idx, 0] * scale + prof.view(1, ny, 1)).numpy()
 
     # --- Save Results ------------------------------------------------------
     os.makedirs('output', exist_ok=True)

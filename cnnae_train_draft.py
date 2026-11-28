@@ -20,7 +20,7 @@ https://fluids-challenge.engin.umich.edu/
 (Python/PyTorch port of Challenge1_2_AE_train.m)
 """
 import os
-
+import time
 import h5py
 import numpy as np
 import torch
@@ -30,7 +30,7 @@ import torch.nn.functional as F
 
 # Values considered n_latent = [1, 10, 100]
 # This is a pseudo-latent dimension. Actual latent dimension is higher
-n_latent = 100
+n_latent = 5
 
 
 # -------------------------------------------------------------------------
@@ -44,30 +44,30 @@ class CNNAE3D(nn.Module):
         # Encoder: [Conv3d -> BN -> ReLU -> AvgPool3d] x nBlocks
         enc = []
         c_in = 1
-        for f in enc_filters:
+        for i, f in enumerate(enc_filters):
+            s = (2, 1, 2) if i == len(enc_filters) - 1 else 2
             enc += [
-                nn.Conv3d(c_in, f, kernel_size=3, padding=1),
-                nn.BatchNorm3d(f),
+                nn.Conv3d(c_in, f, kernel_size=3, stride=s, padding=1),
+                nn.GroupNorm(8, f),
                 nn.ReLU(inplace=True),
-                nn.AvgPool3d(kernel_size=2, stride=2),
             ]
             c_in = f
         self.encoder = nn.Sequential(*enc)
 
         # Bottleneck
         self.latent_conv = nn.Conv3d(c_in, n_latent, kernel_size=3, padding=1)
-        self.latent_relu = nn.ReLU(inplace=True)
 
         # Decoder: [ConvT3d -> BN -> ReLU -> Conv3d -> BN -> ReLU] x nBlocks
         dec = []
         c_in = n_latent
-        for f in dec_filters:
+        for i, f in enumerate(dec_filters):
             dec += [
-                nn.ConvTranspose3d(c_in, f, kernel_size=4, stride=2, padding=1),
-                nn.BatchNorm3d(f),
+                nn.ConvTranspose3d(c_in, f, kernel_size=(4, 3, 4) if i == 0 else 4,
+                                   stride=(2, 1, 2) if i == 0 else 2, padding=1),
+                nn.GroupNorm(8, f),
                 nn.ReLU(inplace=True),
                 nn.Conv3d(f, f, kernel_size=3, padding=1),
-                nn.BatchNorm3d(f),
+                nn.GroupNorm(8, f),
                 nn.ReLU(inplace=True),
             ]
             c_in = f
@@ -77,30 +77,33 @@ class CNNAE3D(nn.Module):
         self.conv_out = nn.Conv3d(c_in, 1, kernel_size=3, padding=1)
 
     def encode(self, x):
-        """Compression: output of 'latent_conv' (before the latent ReLU)."""
+        """Compression: output of 'latent_conv'."""
         return self.latent_conv(self.encoder(x))
 
     def decode(self, z):
-        return self.conv_out(self.decoder(self.latent_relu(z)))
+        return self.conv_out(self.decoder(z))
 
     def forward(self, x):
         return self.decode(self.encode(x))
 
-
-def batched_loss(model, X, idx, device, bs):
+def batched_loss(model, X, idx, device, bs, w):
     """Half-MSE (MATLAB regressionLayer) over X[idx], evaluated in eval mode."""
+
     model.eval()
     total, n = 0.0, 0
     with torch.no_grad():
         for i in range(0, len(idx), bs):
             xb = X[idx[i:i + bs]].to(device)
-            total += 0.5 * F.mse_loss(model(xb), xb, reduction='sum').item()
+            with torch.autocast(device_type='cuda', dtype=torch.bfloat16):
+                out = model(xb)
+            total += 0.5 * (((out.float() - xb) ** 2) * w).sum().item()
             n += xb.numel()
     return total / n
 
-
 def main():
     # 0) Select GPU device (if available)
+    torch.manual_seed(0)
+    torch.backends.cudnn.benchmark = True
     print('Selecting GPU device...')
     if torch.cuda.is_available():
         try:
@@ -131,32 +134,43 @@ def main():
     nx, ny, nz, ns = U.shape
     print('Data size: [' + ' '.join(str(s) for s in (nx, ny, nz, ns)) + ']')
 
-    # Compute min and max for normalization
-    Xmin = float(U.min())
-    Xmax = float(U.max())
-    if Xmax == Xmin:
-        raise ValueError('Data is constant; cannot normalize.')
-
     # Reshape into [N C D H W] = [ns 1 nx ny nz]
     X = torch.from_numpy(
         np.ascontiguousarray(np.moveaxis(U, 3, 0), dtype=np.float32)
     ).unsqueeze(1)
     del U
 
-    # Normalize input to [0,1]
-    print('Normalizing data to [0,1]...')
-    X.sub_(Xmin).div_(Xmax - Xmin)
-
     # 3) Define 3D autoencoder architecture without skip-connections
     print('Building 3D autoencoder...')
     model = CNNAE3D(n_latent).to(device)
+    print(f'Parameters: {sum(p.numel() for p in model.parameters()) / 1e6:.2f}M')
 
     # 4) Set training options
     print('Setting training options...')
     batch_size = 2
-    max_epochs = 10
-    val_freq = 50                       # iterations
-    val_idx = torch.randperm(ns)[:round(0.1 * ns)]
+    max_epochs = 60
+    val_freq = 100                       # iterations
+    all_idx = torch.randperm(ns)
+    n_val = round(0.1 * ns)
+    val_idx, train_idx = all_idx[:n_val], all_idx[n_val:]
+
+    prof = torch.zeros(ny)
+    for i in train_idx:
+        prof += X[i, 0].mean(dim=(0, 2))
+    prof /= len(train_idx)
+    X.sub_(prof.view(1, 1, 1, ny, 1))
+
+    # Scale fluctuations to unit RMS (training snapshots only)
+    sq = 0.0
+    for i in train_idx:
+        sq += float((X[i] ** 2).mean())
+    scale = (sq / len(train_idx)) ** 0.5
+    X.div_(scale)
+    print(f'Fluctuation scale: {scale:.4f}')
+
+    dy = np.diff(y)
+    dy = np.append(dy, dy[-1])
+    w = torch.from_numpy((dy / dy.mean()).astype(np.float32)).reshape(1, 1, 1, ny, 1).to(device)
 
     # L2 regularization on weights (conv biases excluded), as in MATLAB
     decay, no_decay = [], []
@@ -164,27 +178,35 @@ def main():
         if isinstance(m, (nn.Conv3d, nn.ConvTranspose3d)):
             decay.append(m.weight)
             no_decay.append(m.bias)
-        elif isinstance(m, nn.BatchNorm3d):
+        elif isinstance(m, nn.GroupNorm):
             decay += [m.weight, m.bias]
     optimizer = torch.optim.Adam(
         [{'params': decay, 'weight_decay': 1e-4},
          {'params': no_decay, 'weight_decay': 0.0}],
         lr=1e-3)
-    scheduler = torch.optim.lr_scheduler.StepLR(optimizer, step_size=100, gamma=0.5)
+    scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(optimizer, T_max=max_epochs)
 
     # 5) Train the autoencoder  (press Ctrl+C to stop early)
     print('Training autoencoder...')
-    iters_per_epoch = ns // batch_size  # partial last mini-batch is discarded
+    iters_per_epoch = len(train_idx) // batch_size
     iteration = 0
     run_loss, run_n = 0.0, 0
     hist_iter, hist_train, hist_val = [], [], []
+    outname = f'output/Challenge1_2_AE_latent{n_latent}.pt'
+    os.makedirs('output', exist_ok=True)
+    best_val = float('inf')
+
     try:
         for epoch in range(1, max_epochs + 1):
+            t0 = time.time()
+            torch.cuda.reset_peak_memory_stats()
             model.train()
-            perm = torch.randperm(ns)       # shuffle every epoch
+            perm = train_idx[torch.randperm(len(train_idx))]
             for b in range(iters_per_epoch):
                 xb = X[perm[b * batch_size:(b + 1) * batch_size]].to(device)
-                loss = 0.5 * F.mse_loss(model(xb), xb)
+                with torch.autocast(device_type='cuda', dtype=torch.bfloat16):
+                    out = model(xb)
+                loss = 0.5 * (((out.float() - xb) ** 2) * w).mean()
                 optimizer.zero_grad(set_to_none=True)
                 loss.backward()
                 optimizer.step()
@@ -193,27 +215,31 @@ def main():
                 run_loss += loss.item()
                 run_n += 1
                 if iteration == 1 or iteration % val_freq == 0:
-                    val_loss = batched_loss(model, X, val_idx, device, batch_size)
+                    val_loss = batched_loss(model, X, val_idx, device, batch_size, w)
                     train_loss = run_loss / run_n
                     hist_iter.append(iteration)
                     hist_train.append(train_loss)
                     hist_val.append(val_loss)
+                    if val_loss < best_val:
+                        best_val = val_loss
+                        torch.save({'state_dict': model.state_dict(), 'n_latent': n_latent, 'prof': prof, 'scale': scale}, outname)
                     print(f'Epoch {epoch:4d}/{max_epochs} | Iter {iteration:6d} | '
+                          f'epoch time {time.time() - t0:.0f}s | peak GPU mem {torch.cuda.max_memory_allocated() / 1e9:.2f} GB | '
                           f'LR {optimizer.param_groups[0]["lr"]:.2e} | '
                           f'Train loss {train_loss:.6e} | Val loss {val_loss:.6e}')
                     run_loss, run_n = 0.0, 0
                     model.train()
             scheduler.step()
+            print(f'epoch time {time.time() - t0:.0f}s')
     except KeyboardInterrupt:
         print('\nTraining stopped early - saving what we have...')
 
     # 6) Save the network, normalization parameters, and loss history
-    os.makedirs('output', exist_ok=True)
-    outname = f'output/Challenge1_2_AE_latent{n_latent}.pt'
     torch.save({'state_dict': model.state_dict(),
                 'n_latent': n_latent,
-                'Xmin': Xmin,
-                'Xmax': Xmax}, outname)
+                'prof': prof,
+                'scale': scale}, outname.replace('.pt', '_last.pt'))
+    print(best_val)
     print(f'Model and normalization parameters saved to {outname}')
 
     np.savez(f'output/loss_history_latent{n_latent}.npz',
