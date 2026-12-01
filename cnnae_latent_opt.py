@@ -31,7 +31,7 @@ import torch
 from cnnae_train_draft import CNNAE3D    # the same class the checkpoint was trained with
 
 # --- Settings ----------------------------------------------------------------
-ckpt_file = 'output_blocked60/Challenge1_2_AE_latent5.pt'    # Run 12 best checkpoint
+ckpt_file = 'output_blocked_zflip60/Challenge1_2_AE_latent5.pt'    # Run 12 best checkpoint
 test_file = 'Challenge1.2_blk_test.h5'
 report_steps = [0, 10, 25, 50]          # error is reported after this many steps
 lr_rel = 0.03       # Adam step size, as a fraction of the RMS of the starting latent

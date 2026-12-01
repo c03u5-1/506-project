@@ -98,7 +98,7 @@ def main():
         z = f['/z'][()].ravel()
 
     latent_dims = [5]  # these are not actual latent dim, just a label
-    autoenc_dir = 'output_blocked60/'
+    autoenc_dir = 'output_blocked_zflip_crop60/'
 
     sample_idx = 20 - 1  # just select one snapshot to plot later (MATLAB: 20)
 

@@ -7,3 +7,7 @@ archive
 runpodctl.exe
 __pycache__
 output_zflip60
+output_blocked20
+output_blocked60
+output_blocked_zflip60.zip
+output_blocked_zflip60

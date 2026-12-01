@@ -1,9 +1,9 @@
 import h5py
 
 # --- Edit these paths ---------------------------------------------------
-src       = r'C:\Users\gcoff\Documents\506-project\Challenge1.2_train-001.h5'
-dst_train = r'C:\Users\gcoff\Documents\506-project\Challenge1.2_train_split.h5'
-dst_test  = r'C:\Users\gcoff\Documents\506-project\Challenge1.2_test.h5'
+src       = r'Challenge1.2_train-001.h5'
+dst_train = r'Challenge1.2_train_split.h5'
+dst_test  = r'Challenge1.2_test.h5'
 n_test    = 50      # snapshots held out for testing (taken from the end)
 chunk     = 10      # snapshots copied at a time (keeps RAM low)
 # ------------------------------------------------------------------------
