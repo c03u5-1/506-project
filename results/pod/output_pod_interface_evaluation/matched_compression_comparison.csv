@@ -1,0 +1,5 @@
+method,coefficients,compression_ratio,test_rrmse_pct
+Global unweighted POD,384,10922.666666666666,32.735
+Global weighted POD,384,10922.666666666666,32.42
+Anisotropic local POD,384,10922.666666666666,27.82898600115258
+Interface-regularized local POD,384,10922.666666666666,27.57732456819718
