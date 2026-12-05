@@ -1,39 +1,38 @@
 # 506-project
-Fluids challenge 1.2: compressing 3-D turbulent boundary layer velocity fields (`U`, 500 snapshots on a 256×64×256 grid), comparing a classical method (POD) against a 3-D CNN autoencoder (CNN-AE).
 
-## Scripts (run in this order)
+MMAE 506 final project: [Fluids Challenge 1.2](https://fluids-challenge.engin.umich.edu/). Compress 3-D turbulent boundary layer snapshots of streamwise velocity `U` (500 snapshots of 256×64×256) and compare POD against a 3-D CNN autoencoder (CNN-AE) on y-weighted relative RMSE, compression ratio and speed.
 
-| Script | Purpose |
-|---|---|
-| `make_split.py` | Splits `Challenge1.2_train-001.h5` into a train file and a 50-snapshot held-out test file (`Challenge1.2_test.h5`). |
-| `visualize_data.py` | Optional. Plots 3-D isosurfaces of the streamwise fluctuation u′ (red = high-speed, blue = low-speed streaks). |
-| `POD_train_draft.py` | POD baseline, step 1: computes POD modes/coefficients for N = 50, 100, 200, 400. |
-| `POD_evaluate_draft.py` | POD baseline, step 2: reconstructs the test set and scores it. |
-| `cnnae_train_draft.py` | CNN-AE step 1: trains one autoencoder per run. Set `n_latent` (1, 10, 100) at the top and rerun for each. |
-| `cnnae_evaluate_draft.py` | CNN-AE step 2: loads the three trained models, reconstructs the test set, and scores it. |
+Requires Python with NumPy, h5py and Matplotlib; the CNN-AE scripts also need PyTorch and SciPy.
 
-The `.m` files in `AE/`, `POD/` and `plots/` are the original MATLAB reference code the Python scripts were ported from. `plots/` has the reference plotting script.
+## Programs (run in this order)
 
-## Outputs (`output/`)
+**1. Data preparation**
+- `make_split.py`: splits the 500 snapshots into 450 train / 50 test.
+- `data_diagnostics.py`: snapshot Gram matrix plus diagnostics (periodicity, time correlation, POD error); saves `output/data_diagnostics.npz`.
+- `make_split_blocked.py`: time-blocked split (385 train / 45 val / 50 test, with gaps); writes `Challenge1.2_blk_train.h5` and `Challenge1.2_blk_test.h5`, which everything below uses.
 
-**From training (`cnnae_train_draft.py`)**
-- `Challenge1_2_AE_latent{1,10,100}.pt`: trained network weights plus the min/max used to normalize the data. The number is a label, not the true latent size.
-- `loss_history_latent*.npz`: iteration, training loss and validation loss, logged every 50 iterations.
-- `loss_curve_latent*.png`: plot of that loss history (half-MSE, log scale).
+**2. CNN-AE**
+- `cnnae_train_L1.py`, `cnnae_train_L5.py`, `cnnae_train_L50.py`: final training scripts for latent sizes 1, 5 and 50. They are identical except for `n_latent`. Each trains 120 epochs with z-flip and random-crop augmentation.
+- `cnnae_train_draft.py`: earlier 60-epoch baseline. `cnnae_latent_opt.py` imports its model class.
+- `cnnae_evaluate.py`: scores a trained model on the test set and writes the challenge metrics (`.h5`, `.mat`).
+- `cnnae_latent_opt.py`: experiment that refines each snapshot's latent by gradient descent at compression time, with no retraining.
 
-**From evaluation (`cnnae_evaluate_draft.py`, POD equivalents named `*_POD_*`)**
-- `Challenge1_2_AE_performance.h5`: the metrics file in the required challenge format. One value per latent setting:
-  - `rmse`: relative RMSE of the reconstruction, weighted along the wall-normal axis. Lower is better.
-  - `compRatio`: original elements per snapshot divided by latent elements. Higher is more compression.
-  - `compTime`: seconds to encode the test set.
-  - `decompTime`: seconds to decode it.
-- `Challenge1_2_AE_performance.mat`: the same metrics plus one original and one reconstructed snapshot (index 19) and the grid. Used by the plotting scripts and by `visualize_data.py`.
+**3. POD**
+- `POD_baseline.py` → `POD_train.py` → `POD_evaluate.py`: global POD. `POD_official_baseline.py` adds the official-style weighted and unweighted benchmarks.
+- `POD_local_baseline.py`, `POD_anisotropic_baseline.py`, `POD_adaptive_baseline.py`: block-wise (local) POD sweeps over square blocks, rectangular blocks and mode allocation.
+- `POD_local_train.py` → `POD_local_evaluate.py`: train and evaluate the chosen local models. `POD_physical_analysis.py` checks wall-normal profiles, spectra and block-boundary error.
+- `POD_interface_optimization.py` → `POD_interface_evaluate.py`: block-interface correction, tuned on validation data and scored on the test set.
+- `POD_final_train.py`: final IR-ALPOD model (64 blocks, 6 modes each, 384 coefficients, about 10,900× compression) trained on all 500 snapshots.
+- `POD_codec.py`: standalone encoder/decoder for that model (`info`, `self-test`, `encode`, `decode`). `POD_inspect_final.py` inspects the saved model.
+- `POD_final_figures.py`, `POD_CNN_comparison.py`: final figures and the matched-compression POD vs CNN-AE comparison.
 
-**From visualization (`visualize_data.py`)**
-- `viz3d_snapshot.html`: interactive isosurface view of one snapshot.
-- `viz3d_reconstruction.html`: original vs. reconstruction side by side (needs the `.mat` file above).
-
-POD outputs (`Challenge1_2_POD_N*.npz`, `Challenge1_2_POD_performance.h5/.mat`) are written to `output/` when the POD scripts are run and are not committed.
+## Folders
+- `output/`: data diagnostics (Gram matrix) and a 3-D snapshot visualization. The tracked `data_diagnostics_1.npz` can be copied to `data_diagnostics.npz` to skip rerunning `data_diagnostics.py`.
+- `output_bzfc120/`: final CNN-AE results: checkpoints for latent 1, 5 and 50, loss histories and curves, latent-optimization results, and the performance file.
+- `results/pod/`: selected POD results (CSVs and figures), one subfolder per stage. `output_pod_final_figures/` holds the final PDF figures.
+- `output_pod_*/` (not tracked): where the POD scripts write their models and reports.
 
 ## Notes
-- Data files (`*.h5`) are gitignored. File paths at the top of each script are hard-coded to a local Windows path and need editing on another machine.
+- Data (`*.h5`) is gitignored. Put `Challenge1.2_train-001.h5` in the repo root. File paths are set at the top of each script.
+- `cnnae_evaluate.py` (`autoenc_dir`) and `cnnae_latent_opt.py` (`ckpt_file`) point at older checkpoint folders. Set them to `output_bzfc120/` to use the committed models.
+- The final POD model has no official withheld-test score. Reported POD test results are on the internal blocked test split.
