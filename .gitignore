@@ -11,3 +11,11 @@ output_blocked20
 output_blocked60
 output_blocked_zflip60.zip
 output_blocked_zflip60
+# Local datasets, generated experiment outputs, and Python caches
+/*.h5
+/output_pod/
+/output_pod_*/
+/output_bzfc120/
+/zip for eval.zip
+*.py[cod]
+/.pytest_cache/

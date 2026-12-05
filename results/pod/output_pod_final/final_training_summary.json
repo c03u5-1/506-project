@@ -1,0 +1,40 @@
+{
+    "architecture": "IR-ALPOD",
+    "training_snapshots": 500,
+    "spatial_shape": [
+        256,
+        64,
+        256
+    ],
+    "block_shape": [
+        16,
+        64,
+        64
+    ],
+    "number_of_blocks": 64,
+    "modes_per_block": 6,
+    "coefficients": 384,
+    "compression_ratio": 10922.666666666666,
+    "training_rrmse_uncorrected_percent": 26.734916415859878,
+    "centered_energy_captured_percent": 44.50961988149422,
+    "original_energy_retained_percent": 92.85244244236985,
+    "max_orthogonality_error": 3.219646771412954e-15,
+    "max_stored_orthogonality_error": 9.151353008718388e-10,
+    "training_time_s": 49.21208750000005,
+    "model_bytes": 117725876,
+    "model_MiB": 112.27214431762695,
+    "raw_snapshot_bytes": 16777216,
+    "compressed_snapshot_bytes": 1536,
+    "effective_training_compression_including_model": 70.79359949369874,
+    "interface_correction": {
+        "alpha": 1.0,
+        "width": 4,
+        "taper": "linear",
+        "direction": "xz",
+        "method": "zero_jump"
+    },
+    "additional_correction_coefficients": 0,
+    "development_model_internal_test_rrmse_percent": 27.5773246,
+    "final_model_official_test_rrmse_percent": null,
+    "hyperparameter_optimization_performed": false
+}
